@@ -120,9 +120,10 @@ function WorkPage() {
             <div className="text-[11px] font-semibold uppercase tracking-widest text-accent">
               {(data as any).isAxNew ? "AX 신규 작품" : "SUBMISSION"}
             </div>
-            {(data as any).mine && (
+            {((data as any).mine || (data as any).canDelete) && (
               <SubmissionActions
                 id={id}
+                canEdit={!!(data as any).mine}
                 onChanged={() => qc.invalidateQueries({ queryKey: ["submission", id] })}
                 afterDelete={() => { qc.invalidateQueries({ queryKey: ["submissions"] }); nav({ to: "/", replace: true }); }}
               />

@@ -28,6 +28,31 @@ function axNewWorkThumb(w: any): string {
   return w.thumbnail || img?.path || "";
 }
 
+/** AX 담당자(정식 관리자 또는 AX LAB 전용 관리자)인가 */
+async function isAxAdmin(roster: Map<string, any>, empNo: string): Promise<boolean> {
+  const { isAxLabAdminViewer } = await import("@/lib/ax-lab");
+  return isAxLabAdminViewer(empNo) || !!roster.get(empNo)?.roles.includes("admin");
+}
+
+const AX_NEW_PATH = /^\/media\/ax-newworks\/[^/]+$/;
+
+/** 신규 등록작이 쓰던 파일을 디스크에서 지운다. 다른 등록작이 같은 파일을 쓰고 있으면 남겨 둔다. (실패해도 무시) */
+async function removeAxNewFiles(store: any, paths: (string | undefined)[]) {
+  const inUse = new Set<string>();
+  for (const w of store.axNewWorks ?? []) {
+    if (w.thumbnail) inUse.add(w.thumbnail);
+    for (const f of w.files ?? []) inUse.add(f.path);
+  }
+  try {
+    const { rmSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    for (const p of paths) {
+      if (!p || !AX_NEW_PATH.test(p) || p.includes("..") || inUse.has(p)) continue;
+      rmSync(join(process.cwd(), "public", p), { force: true });
+    }
+  } catch { /* ignore */ }
+}
+
 /** 경진대회 출품작 목록 (관리 · 마이페이지 등 경진대회 기준 화면용) */
 export const listSubmissions = createServerFn({ method: "GET" })
   .handler(async () => (await galleryRows()).filter((r) => !r.isAxNew));
@@ -135,9 +160,10 @@ export const getSubmission = createServerFn({ method: "GET" })
     const roster = await loadRoster();
     const s = store.submissions.find((x) => x.id === data.id);
     if (!s) {
-      // AX 신규 등록작 — 경진대회 출품작과 같은 상세 화면으로 보여준다 (평가 · 수정 대상 아님)
+      // AX 신규 등록작 — 경진대회 출품작과 같은 상세 화면으로 보여준다 (평가 대상 아님)
       const w = (store.axNewWorks ?? []).find((x: any) => x.id === data.id);
       if (!w) throw new Error("작품을 찾을 수 없습니다.");
+      const mine = w.user_id === user.empNo;
       return {
         submission: {
           id: w.id, user_id: w.user_id, title: w.title,
@@ -154,7 +180,11 @@ export const getSubmission = createServerFn({ method: "GET" })
           .sort((a, b) => (a.created_at < b.created_at ? 1 : -1))
           .map((c) => ({ ...c, profiles: liveProfile(roster, c.user_id, c.profiles) })),
         likeCount: store.likes.filter((l) => l.submission_id === data.id).length,
-        mine: false,
+        // 본인은 수정 · 삭제, AX 담당자는 삭제(중복 등록 정리 등)를 할 수 있다
+        mine,
+        canDelete: mine || (await isAxAdmin(roster, user.empNo)),
+        // 수정 화면에서 고칠 수 있는 것은 등록할 때 올린 첨부뿐 (신청 때 올린 결과물은 제외)
+        editFiles: (w.files ?? []).map((f: any) => ({ path: f.path, name: f.name })),
         canEvaluate: false,
         isAxNew: true,
       };
@@ -344,7 +374,29 @@ export const updateSubmission = createServerFn({ method: "POST" })
     const user = requireUser();
     const store = readStore();
     const s = store.submissions.find((x) => x.id === data.id);
-    if (!s) throw new Error("작품을 찾을 수 없습니다.");
+    if (!s) {
+      // AX 신규 등록작 — 경로는 /media/ax-newworks/... 만 받는다
+      const w = (store.axNewWorks ?? []).find((x: any) => x.id === data.id);
+      if (!w) throw new Error("작품을 찾을 수 없습니다.");
+      if (w.user_id !== user.empNo) throw new Error("본인 작품만 수정할 수 있습니다.");
+      if (data.thumbnailPath && !AX_NEW_PATH.test(data.thumbnailPath)) throw new Error("대표 이미지 경로가 올바르지 않습니다.");
+      if (data.files) {
+        if (data.files.length > 10) throw new Error("첨부파일은 최대 10개까지 가능합니다.");
+        if (data.files.some((f) => !AX_NEW_PATH.test(f.path))) throw new Error("첨부파일 경로가 올바르지 않습니다.");
+      }
+      const before = [w.thumbnail, ...(w.files ?? []).map((f: any) => f.path)];
+      w.title = data.title;
+      w.features = data.features;
+      w.description = data.description;
+      w.techStack = data.techStack;
+      w.expectedImpact = data.expectedImpact;
+      if (data.thumbnailPath) w.thumbnail = data.thumbnailPath;
+      if (data.files) w.files = data.files.map((f) => ({ name: f.name.slice(0, 200), path: f.path }));
+      (w as any).updatedAt = new Date().toISOString();
+      writeStore(store);
+      await removeAxNewFiles(store, before); // 더 이상 쓰지 않는 파일만 지워진다
+      return { ok: true };
+    }
     if (s.user_id !== user.empNo) throw new Error("본인 작품만 수정할 수 있습니다.");
     s.title = data.title;
     s.features = data.features;
@@ -407,7 +459,34 @@ export const deleteSubmission = createServerFn({ method: "POST" })
     const user = requireUser();
     const store = readStore();
     const s = store.submissions.find((x) => x.id === data.id);
-    if (!s) throw new Error("작품을 찾을 수 없습니다.");
+    if (!s) {
+      // AX 신규 등록작 — 본인 또는 AX 담당자. 고도화 신청 · 단계 분류 · 좋아요 · 댓글 · 파일까지 함께 정리한다.
+      const w = (store.axNewWorks ?? []).find((x: any) => x.id === data.id);
+      if (!w) throw new Error("작품을 찾을 수 없습니다.");
+      const admin = await isAxAdmin(await loadRoster(), user.empNo);
+      if (w.user_id !== user.empNo && !admin) throw new Error("본인 작품만 삭제할 수 있습니다.");
+      const reqs = (store.axRequests ?? []).filter((r) => r.workId === data.id);
+      // 담당자 승인을 받아 고도화가 진행 중인 작품은 본인이 지우지 못한다 (지원방안 · SaaS 번호가 걸려 있다)
+      if (!admin && reqs.some((r) => !["requested", "rejected"].includes(r.status))) {
+        throw new Error("고도화가 진행 중인 작품은 직접 삭제할 수 없습니다. AX 담당자에게 요청해주세요.");
+      }
+      // 발급된 SaaS 번호는 반납 처리 — 그냥 지우면 같은 번호가 다른 과제에 다시 나갈 수 있다
+      const now = new Date().toISOString();
+      for (const r of reqs) {
+        if (r.saas) {
+          store.axRetiredSaas ??= [];
+          store.axRetiredSaas.push({ ...r.saas, retiredAt: now, reason: "작품 삭제" });
+        }
+      }
+      store.axRequests = (store.axRequests ?? []).filter((r) => r.workId !== data.id);
+      store.axNewWorks = (store.axNewWorks ?? []).filter((x: any) => x.id !== data.id);
+      if (store.axStage) delete store.axStage[data.id];
+      store.likes = store.likes.filter((l) => l.submission_id !== data.id);
+      store.comments = store.comments.filter((c) => c.submission_id !== data.id);
+      writeStore(store);
+      await removeAxNewFiles(store, [w.thumbnail, ...(w.files ?? []).map((f: any) => f.path)]);
+      return { ok: true };
+    }
     if (s.user_id !== user.empNo) {
       const me = (await loadRoster()).get(user.empNo);
       if (!me?.roles.includes("admin")) throw new Error("본인 작품만 삭제할 수 있습니다.");

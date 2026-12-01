@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { Pencil, Trash2, ImagePlus, Paperclip, X, Plus } from "lucide-react";
 import { getSubmission, updateSubmission, deleteSubmission } from "@/lib/submissions.functions";
 import { getLocalUser } from "@/integrations/supabase/demo";
+import { uploadFile } from "@/lib/upload";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -31,15 +32,18 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogCancel, AlertDialogAction,
 } from "@/components/ui/alert-dialog";
 
-// 본인 작품 수정·삭제 버튼 (작품 상세 · 마이페이지 공용)
+// 본인 작품 수정·삭제 버튼 (작품 상세 · 마이페이지 공용). 경진대회 출품작과 AX 신규 등록작 모두 쓴다.
+// canEdit=false 면 삭제 버튼만 보인다 (AX 담당자가 남의 작품을 정리할 때).
 export function SubmissionActions({
   id,
   onChanged,
   afterDelete,
+  canEdit = true,
 }: {
   id: string;
   onChanged?: () => void;
   afterDelete?: () => void;
+  canEdit?: boolean;
 }) {
   const get = useServerFn(getSubmission);
   const update = useServerFn(updateSubmission);
@@ -58,6 +62,9 @@ export function SubmissionActions({
   const [keptFiles, setKeptFiles] = useState<AttachFile[]>([]);
   const [newFiles, setNewFiles] = useState<File[]>([]);
   const fileRef = useRef<HTMLInputElement>(null);
+  // AX 신규 등록작은 파일 보관 위치와 첨부 개수 한도가 다르다
+  const [isAxNew, setIsAxNew] = useState(false);
+  const maxFiles = isAxNew ? 10 : 20;
 
   async function openEdit() {
     setBusy(true);
@@ -74,10 +81,14 @@ export function SubmissionActions({
       setCurrentThumb(s.thumbnailSignedUrl ?? "");
       setNewThumb(null);
       setThumbPreview("");
-      // 상세에는 고도화 · SaaS 신청 때 올린 결과물도 함께 오지만, 여기서 고치는 것은 출품 첨부(file_path 가 있는 것)뿐이다
-      setKeptFiles((data.files ?? []).filter((f: any) => f.file_path).map((f: any) => ({
-        path: f.file_path, name: f.file_name, mime: f.mime_type ?? undefined, size: f.size_bytes ?? undefined,
-      })));
+      const axNew = !!(data as any).isAxNew;
+      setIsAxNew(axNew);
+      // 상세에는 고도화 · SaaS 신청 때 올린 결과물도 함께 오지만, 여기서 고치는 것은 출품(등록) 첨부뿐이다
+      setKeptFiles(axNew
+        ? ((data as any).editFiles ?? []).map((f: any) => ({ path: f.path, name: f.name }))
+        : (data.files ?? []).filter((f: any) => f.file_path).map((f: any) => ({
+            path: f.file_path, name: f.file_name, mime: f.mime_type ?? undefined, size: f.size_bytes ?? undefined,
+          })));
       setNewFiles([]);
       setEditOpen(true);
     } catch (err: any) {
@@ -100,8 +111,8 @@ export function SubmissionActions({
 
   function onAddFiles(e: React.ChangeEvent<HTMLInputElement>) {
     const arr = Array.from(e.target.files ?? []);
-    if (keptFiles.length + newFiles.length + arr.length > 20) {
-      toast.error("첨부파일은 최대 20개까지 가능합니다.");
+    if (keptFiles.length + newFiles.length + arr.length > maxFiles) {
+      toast.error(`첨부파일은 최대 ${maxFiles}개까지 가능합니다.`);
       return;
     }
     setNewFiles((prev) => [...prev, ...arr]);
@@ -116,12 +127,16 @@ export function SubmissionActions({
       const empNo = user?.empNo ?? "unknown";
       let thumbnailPath: string | undefined;
       if (newThumb) {
-        thumbnailPath = await uploadMedia("thumbnails", empNo, "thumb", newThumb);
+        thumbnailPath = isAxNew
+          ? `/media/ax-newworks/${await uploadFile("ax-newworks", newThumb)}`
+          : await uploadMedia("thumbnails", empNo, "thumb", newThumb);
       }
       // 새로 추가한 첨부파일 업로드
       const uploaded: AttachFile[] = [];
       for (const f of newFiles) {
-        const path = await uploadMedia("submissions", empNo, "file", f);
+        const path = isAxNew
+          ? `/media/ax-newworks/${await uploadFile("ax-newworks", f)}`
+          : await uploadMedia("submissions", empNo, "file", f);
         uploaded.push({ path, name: f.name, mime: f.type, size: f.size });
       }
       const files = [...keptFiles, ...uploaded];
@@ -160,9 +175,11 @@ export function SubmissionActions({
   return (
     <>
       <div className="flex items-center gap-2">
-        <Button variant="outline" size="sm" disabled={busy} onClick={openEdit}>
-          <Pencil className="mr-1.5 h-3.5 w-3.5" /> 수정
-        </Button>
+        {canEdit && (
+          <Button variant="outline" size="sm" disabled={busy} onClick={openEdit}>
+            <Pencil className="mr-1.5 h-3.5 w-3.5" /> 수정
+          </Button>
+        )}
         <Button
           variant="outline"
           size="sm"
@@ -280,6 +297,7 @@ export function SubmissionActions({
             <AlertDialogTitle>작품을 삭제할까요?</AlertDialogTitle>
             <AlertDialogDescription>
               작품과 첨부파일, 받은 좋아요·댓글이 모두 삭제되며 되돌릴 수 없습니다.
+              새로 등록한 AX 작품이면 고도화 신청 내역도 함께 삭제됩니다.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

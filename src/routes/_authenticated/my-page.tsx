@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import { listSubmissions } from "@/lib/submissions.functions";
+import { listGalleryWorks } from "@/lib/submissions.functions";
 import { changePasswordDb } from "@/lib/db-auth.functions";
 import { SubmissionActions } from "@/components/SubmissionActions";
 import { Button } from "@/components/ui/button";
@@ -23,9 +23,10 @@ function MyPage() {
   const [pw2, setPw2] = useState("");
   const [busy, setBusy] = useState(false);
   const changePw = useServerFn(changePasswordDb);
-  const listFn = useServerFn(listSubmissions);
+  // 경진대회 출품작 + 새로 등록한 AX 작품 모두 (둘 다 여기서 수정 · 삭제할 수 있다)
+  const listFn = useServerFn(listGalleryWorks);
   const qc = useQueryClient();
-  const { data: subs = [] } = useQuery({ queryKey: ["submissions"], queryFn: () => listFn() });
+  const { data: subs = [] } = useQuery({ queryKey: ["submissions", "gallery"], queryFn: () => listFn() });
   const mySubs = subs.filter((x: any) => x.mine);
 
   useEffect(() => {
@@ -94,7 +95,7 @@ function MyPage() {
                   <Link to="/work/$id" params={{ id: w.id }} className="block truncate text-sm font-bold hover:text-primary">
                     {w.title}
                   </Link>
-                  <div className="mt-0.5 text-xs text-muted-foreground">좋아요 {w.likeCount}개</div>
+                  <div className="mt-0.5 text-xs text-muted-foreground">{w.isAxNew ? "AX 신규 · " : ""}좋아요 {w.likeCount}개</div>
                 </div>
                 <SubmissionActions
                   id={w.id}
