@@ -21,8 +21,12 @@ function createWindow() {
     webPreferences: { preload: path.join(__dirname, "preload.js"), contextIsolation: true, nodeIntegration: false, backgroundThrottling: false },
   });
   keepOnTop();
-  win.loadFile(path.join(__dirname, "renderer", "index.html"), TEST ? { query: { demo: "1" } } : undefined);
+  win.loadFile(path.join(__dirname, "renderer", "index.html"), TEST ? { query: { demo: "1", ...(process.env.AXP_CPU ? { cpu: "1" } : {}) } } : undefined);
   win.once("ready-to-show", () => { win.showInactive(); if (!TEST) win.setIgnoreMouseEvents(true, { forward: true }); });
+  // 권한: 이 창의 카메라(영상)만 허용한다. 마이크·위치·알림 등은 모두 거절.
+  win.webContents.session.setPermissionRequestHandler((wc, perm, cb, details) => {
+    cb(wc === win.webContents && perm === "media" && (details.mediaTypes || []).every(t => t === "video"));
+  });
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("will-navigate", e => e.preventDefault());
 }
@@ -69,6 +73,11 @@ app.whenReady().then(() => {
       return m;
     } catch { return null; }
   });
+  // 동작 따라하기에 쓰는 모델 파일 (models/ 폴더, 정해진 이름만)
+  ipcMain.handle("model:get", (_e, name) => {
+    if (!["face_landmarker.task", "pose_landmarker_lite.task"].includes(name)) throw new Error("없는 모델");
+    return fs.readFileSync(path.join(__dirname, "models", name));
+  });
   ipcMain.handle("app:info", () => ({ platform: process.platform }));
   ipcMain.on("ppt:goto", (_e, n) => pptGoto(n));
   ipcMain.on("mouse:over", (_e, over) => { if (!TEST && win && !win.isDestroyed()) win.setIgnoreMouseEvents(!over, { forward: true }); });
@@ -81,11 +90,12 @@ app.whenReady().then(() => {
     tray = new Tray(trayIcon()); tray.setToolTip("AX 발표 캐릭터");
     tray.setContextMenu(Menu.buildFromTemplate([
       { label: "발표 시작 / 멈춤  (Ctrl+Alt+S)", click: () => send("toggle") },
+      { label: "내 동작 따라하기 켬 / 끔  (Ctrl+Alt+M)", click: () => send("mirror") },
       { label: "보이기 / 숨기기", click: () => (win.isVisible() ? win.hide() : win.showInactive()) },
       { type: "separator" }, { label: "끝내기", click: () => app.quit() },
     ]));
   } catch { /* 트레이가 없는 환경 */ }
-  try { globalShortcut.register("Control+Alt+S", () => send("toggle")); } catch { /* 단축키를 못 잡아도 메뉴로 시작할 수 있다 */ }
+  try { globalShortcut.register("Control+Alt+S", () => send("toggle")); globalShortcut.register("Control+Alt+M", () => send("mirror")); } catch { /* 단축키를 못 잡아도 메뉴로 시작할 수 있다 */ }
 });
 app.on("second-instance", () => { if (win) win.showInactive(); });
 app.on("will-quit", () => { globalShortcut.unregisterAll(); try { ps?.stdin.end(); ps?.kill(); } catch { /* 무시 */ } });

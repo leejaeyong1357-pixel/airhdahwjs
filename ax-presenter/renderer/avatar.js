@@ -23,12 +23,12 @@ const SVG = `
   <g id="body" filter="url(#fDrop)">
     <!-- 몸통 -->
     <g id="torso">
-      <path d="M106 392 Q106 352 150 344 L250 344 Q294 352 294 392 L304 540 L96 540 Z" fill="url(#gShirt)"/>
+      <path d="M106 392 Q106 352 150 344 L250 344 Q294 352 294 392 L304 540 L312 640 L88 640 L96 540 Z" fill="url(#gShirt)"/>
       <path d="M250 344 Q294 352 294 392 L304 540 L262 540 Q278 440 250 344 Z" fill="#000" opacity=".16"/>
       <path d="M178 344 L200 384 L222 344 Z" fill="url(#gSkinD)"/>
       <path d="M150 344 L178 342 L200 384 L184 398 Z" fill="#4f3b3e"/>
       <path d="M250 344 L222 342 L200 384 L216 398 Z" fill="#2c2022"/>
-      <path d="M200 386 L200 540" stroke="#1d1517" stroke-width="2.5" opacity=".7"/>
+      <path d="M200 386 L200 640" stroke="#1d1517" stroke-width="2.5" opacity=".7"/>
       <circle cx="200" cy="420" r="3.2" fill="#1b1416"/><circle cx="200" cy="462" r="3.2" fill="#1b1416"/><circle cx="200" cy="504" r="3.2" fill="#1b1416"/>
     </g>
 
@@ -144,7 +144,9 @@ export class Avatar {
       brow: S(0, 160, 18), smile: S(0.25, 80, 14), bow: S(0, 60, 13), squash: S(0, 220, 14),
       lookX: S(0, 200, 22), lookY: S(0, 200, 22),
       mOpen: S(0, 520, 34), mWide: S(0.5, 420, 32),
+      lean: S(0, 150, 18), shiftX: S(0, 130, 18),
     };
+    this.puppet = null; // 동작 따라하기 중일 때 카메라에서 온 값
     this.fingers = { L: FINGERS.relax.slice(), R: FINGERS.relax.slice() };
     this.fingerTo = { L: FINGERS.relax, R: FINGERS.relax };
     this.pose = "rest"; this.talking = false; this.t = 0;
@@ -171,6 +173,18 @@ export class Avatar {
   /** 입 모양: open 0~1 (벌림), wide 0~1 (0=오므림 ㅗㅜ, 1=옆으로 ㅣㅡ) */
   setMouth(open, wide) { this.p.mOpen.to = clamp(open, 0, 1); this.p.mWide.to = clamp(wide, 0, 1); }
   setTalking(on) { this.talking = on; if (!on) this.setMouth(0, 0.5); }
+  /**
+   * 동작 따라하기: 카메라에서 읽은 값(mocap.js 의 Tracker 결과)을 넣으면 그대로 따라 한다. null 을 넣으면 끝.
+   * 따라 하는 동안에는 팔·고개 스프링을 빠르게 해서 굼뜨지 않게 한다.
+   */
+  setPuppet(v) {
+    const was = !!this.puppet; this.puppet = v || null;
+    if (!!v === was) return;
+    const p = this.p, fast = !!v;
+    for (const k of ["Ls", "Le", "Rs", "Re"]) { p[k].k = fast ? 260 : 90; p[k].d = fast ? 25 : 14; }
+    for (const k of ["headRot", "faceX", "faceY"]) { p[k].k = fast ? 240 : k === "headRot" ? 120 : 110; p[k].d = fast ? 24 : k === "headRot" ? 16 : 15; }
+    if (!v) { p.lean.to = 0; p.shiftX.to = 0; p.faceY.to = 0; this.lookBase = [0, 0]; this.setPose("rest"); this.setMouth(0, 0.5); }
+  }
   /** 말에 힘이 실리는 순간 (머리 끄덕 · 눈썹) */
   emphasize(a = 1) { this.p.headY.vel += 46 * a; this.p.brow.vel += 3.2 * a; }
 
@@ -183,10 +197,26 @@ export class Avatar {
     let eye = 1;
     if (this.blink.t >= 0) { this.blink.t += dt; const b = this.blink.t / 0.16; eye = b < 0.5 ? 1 - b * 2 : (b - 0.5) * 2; if (b >= 1) { this.blink.t = -1; eye = 1; } }
     if (p.bow.v > 0.5) eye = Math.min(eye, 0.12);
+    let eyeL = eye, eyeR = eye;
     // 시선: 가끔 살짝 옮김
     if (t > this.gaze.next) { this.gaze.next = t + 1.2 + Math.random() * 2.4; this.gaze.x = (Math.random() - 0.5) * 1.2; this.gaze.y = (Math.random() - 0.5) * 0.6; }
     const lb = this.lookBase || [0, 0];
     p.lookX.to = lb[0] * 3 + this.gaze.x * (this.talking ? 0.6 : 1); p.lookY.to = lb[1] * 2.4 + this.gaze.y;
+
+    // 동작 따라하기: 카메라에서 온 값으로 목표를 덮어쓴다 (얼굴을 놓쳤으면 위의 자동 깜빡임·시선을 그대로 둔다)
+    const pu = this.puppet;
+    if (pu) {
+      const arm = (side, a) => { const [s, e] = a || [8, 12]; p[side + "s"].to = s; p[side + "e"].to = e; };
+      arm("L", pu.arms?.L); arm("R", pu.arms?.R);
+      this.fingerTo = { L: FINGERS[pu.hand?.L] || FINGERS.relax, R: FINGERS[pu.hand?.R] || FINGERS.relax };
+      p.lean.to = pu.lean ?? 0; p.shiftX.to = pu.shift ?? 0;
+      if (pu.face) {
+        p.headRot.to = pu.headRot; p.faceX.to = pu.faceX; p.faceY.to = pu.faceY;
+        p.brow.to = pu.brow; p.smile.to = pu.smile; p.mOpen.to = pu.open; p.mWide.to = pu.wide;
+        p.lookX.to = pu.lookX * 4; p.lookY.to = pu.lookY * 3;
+        eyeL = pu.eyeL; eyeR = pu.eyeR;
+      } else { p.headRot.to = 0; p.faceX.to = 0; p.faceY.to = 0; p.mOpen.to = 0; }
+    }
 
     // 말하는 동안: 박자에 맞춰 손을 살짝 들었다 놓는다 (기본 '말하기' 자세일 때만)
     let beatL = 0, beatR = 0;
@@ -207,8 +237,8 @@ export class Avatar {
     // 숨쉬기 · 미세한 흔들림 (가만히 있어도 살아 있게)
     const breath = Math.sin(t * 1.7), sway = Math.sin(t * 0.6) * 0.9 + Math.sin(t * 1.3 + 1) * 0.4;
     const bow = p.bow.v, sq = p.squash.v;
-    const bodyRot = sway * 0.5 + bow * 2;
-    this.el.body.setAttribute("transform", `translate(200 540) rotate(${bodyRot.toFixed(2)}) scale(${(1 + sq * 0.012).toFixed(4)} ${(1 - sq * 0.02 + breath * 0.006 - bow * 0.045).toFixed(4)}) translate(-200 -540)`);
+    const bodyRot = sway * 0.5 + bow * 2 + p.lean.v;
+    this.el.body.setAttribute("transform", `translate(${p.shiftX.v.toFixed(2)} 0) translate(200 540) rotate(${bodyRot.toFixed(2)}) scale(${(1 + sq * 0.012).toFixed(4)} ${(1 - sq * 0.02 + breath * 0.006 - bow * 0.045).toFixed(4)}) translate(-200 -540)`);
 
     const hy = p.headY.v * 0.12 + breath * 1.2 + bow * 34 + nod;
     const hr = p.headRot.v + sway * 0.7 + bow * 3 + (this.talking ? Math.sin(t * 3.1) * 0.8 : 0);
@@ -222,9 +252,9 @@ export class Avatar {
     const br = clamp(p.brow.v, -0.6, 1.4);
     this.el.browL.setAttribute("transform", `translate(0 ${(-br * 5).toFixed(2)}) rotate(${(-br * 3).toFixed(2)} 168 212)`);
     this.el.browR.setAttribute("transform", `translate(0 ${(-br * 5).toFixed(2)}) rotate(${(br * 3).toFixed(2)} 236 212)`);
-    const sm = clamp(p.smile.v, 0, 1), eyeS = Math.max(0.08, eye * (1 - sm * 0.12));
-    for (const [id, cx] of [["eyeL", 169], ["eyeR", 235]])
-      this.el[id].setAttribute("transform", `translate(${p.lookX.v.toFixed(2)} ${p.lookY.v.toFixed(2)}) translate(${cx} 249) scale(1 ${eyeS.toFixed(3)}) translate(${-cx} -249)`);
+    const sm = clamp(p.smile.v, 0, 1);
+    for (const [id, cx, open] of [["eyeL", 169, eyeL], ["eyeR", 235, eyeR]])
+      this.el[id].setAttribute("transform", `translate(${p.lookX.v.toFixed(2)} ${p.lookY.v.toFixed(2)}) translate(${cx} 249) scale(1 ${Math.max(0.08, open * (1 - sm * 0.12)).toFixed(3)}) translate(${-cx} -249)`);
 
     // 입
     const o = clamp(p.mOpen.v, 0, 1), wd = clamp(p.mWide.v, 0, 1);

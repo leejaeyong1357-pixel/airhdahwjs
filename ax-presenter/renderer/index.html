@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
   <meta charset="utf-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' file:" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' file: blob: mediastream:" />
   <title>AX 발표 캐릭터</title>
   <link rel="stylesheet" href="style.css" />
 </head>
@@ -12,6 +12,7 @@
   <div id="hint" class="hint">우클릭 → 발표 시작</div>
   <div id="menu" class="menu hidden">
     <button id="mStart" type="button"><span class="ic">▶</span> 발표 시작</button>
+    <button id="mMirror" type="button"><span class="ic">◉</span> 내 동작 따라하기 <b id="mirrorState" class="off">끔</b></button>
     <button id="mAuto" type="button"><span class="ic">⇥</span> 슬라이드 자동 넘김 <b id="autoState">켬</b></button>
     <button id="mQuit" type="button"><span class="ic">✕</span> 끝내기</button>
     <p id="mInfo" class="minfo"></p>

@@ -3,6 +3,7 @@ const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("presenter", {
   getScript: () => ipcRenderer.invoke("script:get"),
   getNarration: () => ipcRenderer.invoke("narration:get"),
+  getModel: name => ipcRenderer.invoke("model:get", name),
   info: () => ipcRenderer.invoke("app:info"),
   pptGoto: n => ipcRenderer.send("ppt:goto", n),
   setMouseOver: over => ipcRenderer.send("mouse:over", !!over),

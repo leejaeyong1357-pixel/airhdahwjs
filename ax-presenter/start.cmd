@@ -8,8 +8,11 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-if not exist node_modules\electron (
-  echo 처음 실행이라 필요한 파일을 내려받습니다. 몇 분 걸릴 수 있습니다...
+set NEED=0
+if not exist node_modules\electron set NEED=1
+if not exist node_modules\@mediapipe\tasks-vision set NEED=1
+if "%NEED%"=="1" (
+  echo 필요한 파일을 내려받습니다. 몇 분 걸릴 수 있습니다...
   call npm install --no-audit --no-fund
   if errorlevel 1 (
     echo 내려받기에 실패했습니다. 인터넷 연결을 확인하세요.

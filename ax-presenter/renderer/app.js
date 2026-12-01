@@ -1,10 +1,12 @@
 // 발표 캐릭터 위젯 — 화면 흐름: 대기(작게) → [발표 시작] → 앞으로 나와 대본을 읽고 몸짓 → 인사 → 다시 대기
 import { Avatar } from "./avatar.js";
 import { Speaker } from "./speech.js";
+import { Camera, cameraError } from "./camera.js";
 
 // 본체(Electron)가 없을 때(브라우저로 열어 시험할 때)는 빈 기능으로 대신한다
 const api = window.presenter || {
   getScript: async () => (await fetch("../script.json")).json(), getNarration: async () => { try { return await (await fetch("../voice/voice.json")).json(); } catch { return null; } },
+  getModel: async name => new Uint8Array(await (await fetch("../models/" + name)).arrayBuffer()),
   pptGoto: () => {}, setMouseOver: () => {}, moveBy: () => {}, quit: () => {}, onCommand: () => {}, info: async () => ({ platform: "browser" }),
 };
 const $ = s => document.querySelector(s);
@@ -14,15 +16,17 @@ const state = { mode: "dock", auto: true, script: null, voice: null, run: 0 };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 function showCaption(text) { if (!text) { caption.classList.remove("on"); return; } $("#capText").textContent = text; caption.classList.add("on"); }
-function setMode(m) {
+function setMode(m) { // dock(작게 대기) | present(발표) | mirror(내 동작 따라하기)
   state.mode = m;
-  stage.classList.toggle("dock", m === "dock"); stage.classList.toggle("present", m === "present");
-  document.body.classList.toggle("presenting", m === "present");
+  stage.classList.toggle("dock", m === "dock"); stage.classList.toggle("present", m !== "dock");
+  document.body.classList.toggle("presenting", m !== "dock"); document.body.classList.toggle("mirroring", m === "mirror");
+  const ms = $("#mirrorState"); ms.textContent = m === "mirror" ? "켬" : "끔"; ms.classList.toggle("off", m !== "mirror");
   $("#mStart").innerHTML = m === "present" ? '<span class="ic">■</span> 발표 멈춤' : '<span class="ic">▶</span> 발표 시작';
 }
 
 async function start() {
   if (state.mode === "present") return;
+  if (state.mode === "mirror") mirrorOff(false);
   const run = ++state.run, sc = state.script;
   menu.classList.add("hidden"); document.body.classList.remove("dock-hover");
   setMode("present");
@@ -49,11 +53,49 @@ async function finish() {
   await sleep(250);
   setMode("dock");
 }
-function stop() { state.run++; finish(); }
+function stop() { if (state.mode === "mirror") return mirrorOff(); state.run++; finish(); }
+
+// ── 내 동작 따라하기: 카메라로 얼굴·팔을 읽어 캐릭터가 거울처럼 따라 한다 ──
+const camera = new Camera({
+  getModel: n => api.getModel(n),
+  onFrame: v => {
+    if (state.mode !== "mirror") return;
+    avatar.setPuppet(v);
+    // 얼굴을 한동안 못 찾으면 알려 준다
+    const now = performance.now();
+    if (v.face) { state.seen = now; if (state.lostMsg) { state.lostMsg = false; showCaption(""); } }
+    else if (now - (state.seen || now) > 2000 && !state.lostMsg) { state.lostMsg = true; showCaption("얼굴이 안 보여요. 카메라 앞으로 와 주세요."); }
+  },
+});
+async function mirrorOn() {
+  if (state.mode === "mirror") return;
+  if (state.mode === "present") { state.run++; speaker.stop(); }
+  const run = ++state.run;
+  menu.classList.add("hidden"); document.body.classList.remove("dock-hover");
+  setMode("mirror"); avatar.setPose("rest"); avatar.p.squash.vel += 3;
+  showCaption("카메라를 켜는 중… 화면을 바라봐 주세요.");
+  try {
+    await camera.start();
+    if (run !== state.run || state.mode !== "mirror") { camera.stop(); return; }
+    state.seen = performance.now(); state.lostMsg = false;
+    showCaption("지금 자세를 정면으로 잡았어요. 움직여 보세요!");
+    setTimeout(() => { if (run === state.run && !state.lostMsg) showCaption(""); }, 2600);
+  } catch (e) {
+    console.error(e);
+    if (run !== state.run) return;
+    showCaption(cameraError(e));
+    setTimeout(() => { if (run === state.run) mirrorOff(); }, 6000);
+  }
+}
+function mirrorOff(toDock = true) {
+  state.run++; camera.stop(); avatar.setPuppet(null); showCaption("");
+  if (toDock) setMode("dock");
+}
 
 // ── 메뉴 · 마우스 ──
 function toggleMenu(force) { const show = force ?? menu.classList.contains("hidden"); menu.classList.toggle("hidden", !show); }
 $("#mStart").addEventListener("click", () => (state.mode === "present" ? (toggleMenu(false), stop()) : start()));
+$("#mMirror").addEventListener("click", () => (state.mode === "mirror" ? (toggleMenu(false), mirrorOff()) : mirrorOn()));
 $("#mAuto").addEventListener("click", () => { state.auto = !state.auto; const b = $("#autoState"); b.textContent = state.auto ? "켬" : "끔"; b.classList.toggle("off", !state.auto); });
 $("#mQuit").addEventListener("click", () => api.quit());
 stage.addEventListener("contextmenu", e => { e.preventDefault(); toggleMenu(); });
@@ -72,12 +114,15 @@ window.addEventListener("mousemove", e => {
   if (over !== state.over) { state.over = over; api.setMouseOver(over); }
   document.body.classList.toggle("dock-hover", state.mode === "dock" && !!(el && el.closest("#stage")) && menu.classList.contains("hidden"));
 });
-window.addEventListener("mouseup", () => { if (drag && !drag.moved && state.mode === "dock") toggleMenu(); drag = null; });
+window.addEventListener("mouseup", () => { if (drag && !drag.moved && state.mode !== "present") toggleMenu(); drag = null; });
 window.addEventListener("mouseleave", () => { if (!drag && state.over) { state.over = false; api.setMouseOver(false); } document.body.classList.remove("dock-hover"); });
 window.addEventListener("keydown", e => { if (e.key === "Escape") toggleMenu(false); });
 
 // 본체에서 오는 명령 (단축키 · 트레이 메뉴)
-api.onCommand(cmd => { if (cmd === "toggle") (state.mode === "present" ? stop() : start()); else if (cmd === "start") start(); else if (cmd === "stop") stop(); });
+api.onCommand(cmd => {
+  if (cmd === "toggle") (state.mode === "present" ? stop() : start()); else if (cmd === "start") start(); else if (cmd === "stop") stop();
+  else if (cmd === "mirror") (state.mode === "mirror" ? mirrorOff() : mirrorOn());
+});
 
 (async () => {
   state.script = await api.getScript();
@@ -93,5 +138,5 @@ api.onCommand(cmd => { if (cmd === "toggle") (state.mode === "present" ? stop() 
   else voiceInfo = state.voice ? `음성: ${state.voice}` : "음성 파일도, 이 PC의 한국어 음성도 없어 자막과 입 모양만 나옵니다.";
   $("#mInfo").textContent = voiceInfo + (info.platform === "win32" ? " · 단축키 Ctrl+Alt+S" : "");
   if (new URLSearchParams(location.search).has("demo")) document.body.classList.add("demo-bg");
-  window.__ax = { state, avatar, speaker, start, stop };
+  window.__ax = { state, avatar, speaker, camera, start, stop, mirrorOn, mirrorOff };
 })();
