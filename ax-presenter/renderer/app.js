@@ -1,0 +1,89 @@
+// 발표 캐릭터 위젯 — 화면 흐름: 대기(작게) → [발표 시작] → 앞으로 나와 대본을 읽고 몸짓 → 인사 → 다시 대기
+import { Avatar } from "./avatar.js";
+import { Speaker } from "./speech.js";
+
+// 본체(Electron)가 없을 때(브라우저로 열어 시험할 때)는 빈 기능으로 대신한다
+const api = window.presenter || {
+  getScript: async () => (await fetch("../script.json")).json(), getNarration: async () => null,
+  pptGoto: () => {}, setMouseOver: () => {}, moveBy: () => {}, quit: () => {}, onCommand: () => {}, info: async () => ({ platform: "browser" }),
+};
+const $ = s => document.querySelector(s);
+const stage = $("#stage"), caption = $("#caption"), menu = $("#menu");
+const avatar = new Avatar(stage), speaker = new Speaker(avatar);
+const state = { mode: "dock", auto: true, script: null, voice: null, run: 0 };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+function showCaption(text) { if (!text) { caption.classList.remove("on"); return; } $("#capText").textContent = text; caption.classList.add("on"); }
+function setMode(m) {
+  state.mode = m;
+  stage.classList.toggle("dock", m === "dock"); stage.classList.toggle("present", m === "present");
+  document.body.classList.toggle("presenting", m === "present");
+  $("#mStart").innerHTML = m === "present" ? '<span class="ic">■</span> 발표 멈춤' : '<span class="ic">▶</span> 발표 시작';
+}
+
+async function start() {
+  if (state.mode === "present") return;
+  const run = ++state.run, sc = state.script;
+  menu.classList.add("hidden"); document.body.classList.remove("dock-hover");
+  setMode("present");
+  avatar.setPose("rest"); avatar.p.squash.vel += 3; // 앞으로 튀어나오며 출렁
+  await sleep(650);
+  speaker.rate = sc.rate || 1;
+  for (const line of sc.lines) {
+    if (run !== state.run) return;
+    if (line.slide && state.auto) api.pptGoto(line.slide);
+    const g = line.gesture || "talk";
+    avatar.setPose(g);
+    if (line.hold && g !== "bow") setTimeout(() => { if (run === state.run && state.mode === "present") avatar.setPose("talk"); }, line.hold * 1000);
+    showCaption(line.text);
+    if (g === "bow") await sleep(250);
+    await speaker.speak(line.say || line.text);
+    if (run !== state.run) return;
+    await sleep(g === "bow" ? 900 : 260);
+  }
+  if (run !== state.run) return;
+  await finish();
+}
+async function finish() {
+  showCaption(""); speaker.stop(); avatar.setPose("rest");
+  await sleep(250);
+  setMode("dock");
+}
+function stop() { state.run++; finish(); }
+
+// ── 메뉴 · 마우스 ──
+function toggleMenu(force) { const show = force ?? menu.classList.contains("hidden"); menu.classList.toggle("hidden", !show); }
+$("#mStart").addEventListener("click", () => (state.mode === "present" ? (toggleMenu(false), stop()) : start()));
+$("#mAuto").addEventListener("click", () => { state.auto = !state.auto; const b = $("#autoState"); b.textContent = state.auto ? "켬" : "끔"; b.classList.toggle("off", !state.auto); });
+$("#mQuit").addEventListener("click", () => api.quit());
+stage.addEventListener("contextmenu", e => { e.preventDefault(); toggleMenu(); });
+
+// 끌어서 옮기기 (살짝만 움직였으면 클릭으로 보고 메뉴를 연다)
+let drag = null;
+stage.addEventListener("mousedown", e => { if (e.button === 0) drag = { x: e.screenX, y: e.screenY, moved: false }; });
+window.addEventListener("mousemove", e => {
+  if (drag) {
+    const dx = e.screenX - drag.x, dy = e.screenY - drag.y;
+    if (drag.moved || Math.abs(dx) + Math.abs(dy) > 4) { drag.moved = true; api.moveBy(dx, dy); drag.x = e.screenX; drag.y = e.screenY; }
+  }
+  // 캐릭터·메뉴 위에 있을 때만 마우스를 받고, 나머지 투명한 곳은 아래 창(PPT)으로 그대로 통과시킨다
+  const el = document.elementFromPoint(e.clientX, e.clientY);
+  const over = !!drag || !!(el && el.closest("#stage, #menu"));
+  if (over !== state.over) { state.over = over; api.setMouseOver(over); }
+  document.body.classList.toggle("dock-hover", state.mode === "dock" && !!(el && el.closest("#stage")) && menu.classList.contains("hidden"));
+});
+window.addEventListener("mouseup", () => { if (drag && !drag.moved && state.mode === "dock") toggleMenu(); drag = null; });
+window.addEventListener("mouseleave", () => { if (!drag && state.over) { state.over = false; api.setMouseOver(false); } document.body.classList.remove("dock-hover"); });
+window.addEventListener("keydown", e => { if (e.key === "Escape") toggleMenu(false); });
+
+// 본체에서 오는 명령 (단축키 · 트레이 메뉴)
+api.onCommand(cmd => { if (cmd === "toggle") (state.mode === "present" ? stop() : start()); else if (cmd === "start") start(); else if (cmd === "stop") stop(); });
+
+(async () => {
+  state.script = await api.getScript();
+  state.voice = await speaker.init();
+  const info = await api.info();
+  $("#mInfo").textContent = (state.voice ? `음성: ${state.voice}` : "이 PC에 한국어 음성이 없어 자막과 입 모양만 나옵니다.") + (info.platform === "win32" ? " · 단축키 Ctrl+Alt+S" : "");
+  if (new URLSearchParams(location.search).has("demo")) document.body.classList.add("demo-bg");
+  window.__ax = { state, avatar, speaker, start, stop };
+})();

@@ -1,0 +1,14 @@
+{
+  "name": "ax-presenter",
+  "version": "0.1.0",
+  "private": true,
+  "description": "TECZEN AX 발표 캐릭터 — PPT 슬라이드쇼 위에서 음성으로 발표하는 위젯 (시연용)",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.mjs"
+  },
+  "devDependencies": {
+    "electron": "^33.4.11"
+  }
+}
