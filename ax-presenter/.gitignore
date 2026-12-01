@@ -1,0 +1,3 @@
+node_modules
+# 음성을 다시 만들 때 내려받는 모델 (용량이 커서 올리지 않는다)
+tools/model/

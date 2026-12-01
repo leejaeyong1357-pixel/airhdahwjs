@@ -4,7 +4,7 @@ import { Speaker } from "./speech.js";
 
 // 본체(Electron)가 없을 때(브라우저로 열어 시험할 때)는 빈 기능으로 대신한다
 const api = window.presenter || {
-  getScript: async () => (await fetch("../script.json")).json(), getNarration: async () => null,
+  getScript: async () => (await fetch("../script.json")).json(), getNarration: async () => { try { return await (await fetch("../voice/voice.json")).json(); } catch { return null; } },
   pptGoto: () => {}, setMouseOver: () => {}, moveBy: () => {}, quit: () => {}, onCommand: () => {}, info: async () => ({ platform: "browser" }),
 };
 const $ = s => document.querySelector(s);
@@ -39,7 +39,7 @@ async function start() {
     if (g === "bow") await sleep(250);
     await speaker.speak(line.say || line.text);
     if (run !== state.run) return;
-    await sleep(g === "bow" ? 900 : 260);
+    await sleep(g === "bow" ? 900 : state.clips ? 380 : 260);
   }
   if (run !== state.run) return;
   await finish();
@@ -82,8 +82,16 @@ api.onCommand(cmd => { if (cmd === "toggle") (state.mode === "present" ? stop() 
 (async () => {
   state.script = await api.getScript();
   state.voice = await speaker.init();
+  // 미리 만들어 둔 음성 파일(voice/). 대본의 읽을 글이 그대로인 줄만 쓴다.
+  const nar = await api.getNarration().catch(() => null);
+  if (nar && Array.isArray(nar.lines)) state.clips = speaker.setClips(nar.lines.filter(l => /^[\w.-]+$/.test(l.file || "")).map(l => ({ ...l, url: "../voice/" + l.file })), nar.step || 0.02);
+  const says = state.script.lines.map(l => l.say || l.text), missing = says.filter(s => !speaker.hasClip(s)).length;
   const info = await api.info();
-  $("#mInfo").textContent = (state.voice ? `음성: ${state.voice}` : "이 PC에 한국어 음성이 없어 자막과 입 모양만 나옵니다.") + (info.platform === "win32" ? " · 단축키 Ctrl+Alt+S" : "");
+  let voiceInfo;
+  if (state.clips && !missing) voiceInfo = "음성: 내장 음성 파일";
+  else if (state.clips) voiceInfo = `음성: 내장 음성 파일 (대본을 고친 ${missing}줄은 ${state.voice ? "PC 음성" : "소리 없음"} · 음성_만들기.cmd 로 다시 만들 수 있어요)`;
+  else voiceInfo = state.voice ? `음성: ${state.voice}` : "음성 파일도, 이 PC의 한국어 음성도 없어 자막과 입 모양만 나옵니다.";
+  $("#mInfo").textContent = voiceInfo + (info.platform === "win32" ? " · 단축키 Ctrl+Alt+S" : "");
   if (new URLSearchParams(location.search).has("demo")) document.body.classList.add("demo-bg");
   window.__ax = { state, avatar, speaker, start, stop };
 })();

@@ -61,7 +61,14 @@ function trayIcon() {
 
 app.whenReady().then(() => {
   ipcMain.handle("script:get", () => JSON.parse(fs.readFileSync(path.join(__dirname, "script.json"), "utf8")));
-  ipcMain.handle("narration:get", () => null);
+  // 미리 만들어 둔 음성 파일 목록 (voice/voice.json). 실제로 있는 파일만 알려 준다.
+  ipcMain.handle("narration:get", () => {
+    try {
+      const dir = path.join(__dirname, "voice"), m = JSON.parse(fs.readFileSync(path.join(dir, "voice.json"), "utf8"));
+      m.lines = (m.lines || []).filter(l => /^[\w.-]+$/.test(l.file || "") && fs.existsSync(path.join(dir, l.file)));
+      return m;
+    } catch { return null; }
+  });
   ipcMain.handle("app:info", () => ({ platform: process.platform }));
   ipcMain.on("ppt:goto", (_e, n) => pptGoto(n));
   ipcMain.on("mouse:over", (_e, over) => { if (!TEST && win && !win.isDestroyed()) win.setIgnoreMouseEvents(!over, { forward: true }); });
