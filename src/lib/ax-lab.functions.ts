@@ -872,6 +872,42 @@ export const axAdminSetServiceUrl = createServerFn({ method: "POST" })
   });
 
 /**
+ * 본인: 내 SaaS 인증 작품의 서비스 접속 주소를 직접 고친다.
+ * 서버를 옮기면(예: 개인 PC → 사내 서버) 주소가 바뀌므로, 관리자를 거치지 않고 만든 사람이 바로 고칠 수 있게 한다.
+ * SaaS 번호를 받은 작품만 대상이다 (번호가 없으면 접속 링크가 쓰이지 않는다).
+ */
+export const axSetMyServiceUrl = createServerFn({ method: "POST" })
+  .inputValidator((d: { workId: string; url: string }) =>
+    z.object({
+      workId: z.string().min(1).max(80),
+      url: z.string().trim().max(1000)
+        .refine((u) => !u || /^https?:\/\/\S+$/i.test(u), "http:// 또는 https:// 로 시작하는 주소를 넣어주세요."),
+    }).parse(d),
+  )
+  .handler(async ({ data }) => {
+    const { readStore, writeStore, requireUser } = await import("@/lib/local-store.server");
+    const user = requireUser();
+    const store = readStore();
+    // 작품의 주인 — 경진대회 출품작 또는 새로 등록한 작품
+    const owner =
+      store.submissions.find((s: any) => s.id === data.workId)?.user_id ??
+      (store.axNewWorks ?? []).find((w: any) => w.id === data.workId)?.user_id;
+    if (!owner) throw new Error("작품을 찾을 수 없습니다.");
+    if (owner !== user.empNo) throw new Error("본인 작품의 주소만 고칠 수 있습니다.");
+    const r = (store.axRequests ?? []).find((x) => x.workId === data.workId && x.status !== "rejected" && x.saas?.number);
+    if (!r) throw new Error("SaaS 인증 번호를 받은 작품만 접속 주소를 넣을 수 있습니다.");
+    const before = r.serviceUrl ?? "";
+    r.serviceUrl = data.url || undefined;
+    r.updatedAt = new Date().toISOString();
+    // 누가 언제 바꿨는지 남겨 둔다 (관리 화면에서 확인용)
+    (r as any).serviceUrlBy = user.empNo;
+    (r as any).serviceUrlAt = r.updatedAt;
+    (r as any).serviceUrlPrev = before || undefined;
+    writeStore(store);
+    return { ok: true };
+  });
+
+/**
  * SaaS 등록 취소 — 등록이 끝난 뒤에도 되돌릴 수 있다.
  *   reissue : 번호만 지우고 발급 대기로 (구분을 잘못 골랐을 때 다시 발급)
  *   review  : 번호를 지우고 3단계 승인 검토로 되돌린다 (사유 필요)

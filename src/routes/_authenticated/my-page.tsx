@@ -6,6 +6,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { listGalleryWorks } from "@/lib/submissions.functions";
 import { changePasswordDb } from "@/lib/db-auth.functions";
 import { SubmissionActions } from "@/components/SubmissionActions";
+import { ServiceUrlEditor } from "@/components/ServiceUrlEditor";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -96,6 +97,7 @@ function MyPage() {
                     {w.title}
                   </Link>
                   <div className="mt-0.5 text-xs text-muted-foreground">{w.isAxNew ? "AX 신규 · " : ""}좋아요 {w.likeCount}개</div>
+                  <ServiceUrlEditor workId={w.id} service={w.service} compact />
                 </div>
                 <SubmissionActions
                   id={w.id}

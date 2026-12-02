@@ -28,6 +28,13 @@ function axNewWorkThumb(w: any): string {
   return w.thumbnail || img?.path || "";
 }
 
+/** SaaS 인증을 받은 작품이면 번호와 서비스 접속 주소 (반려된 신청은 없는 것으로 본다) */
+function serviceOf(store: any, workId: string, isOwner: boolean) {
+  const r = (store.axRequests ?? []).find((x: any) => x.workId === workId && x.status !== "rejected" && x.saas?.number);
+  if (!r) return null;
+  return { saasNumber: r.saas.number as string, url: (r.serviceUrl ?? "") as string, canEdit: isOwner };
+}
+
 /** AX 담당자(정식 관리자 또는 AX LAB 전용 관리자)인가 */
 async function isAxAdmin(roster: Map<string, any>, empNo: string): Promise<boolean> {
   const { isAxLabAdminViewer } = await import("@/lib/ax-lab");
@@ -84,6 +91,7 @@ async function galleryRows() {
         likeCount: likeCounts.get(s.id) ?? 0,
         mine: s.user_id === user.empNo,
         isAxNew: false,
+        service: serviceOf(store, s.id, s.user_id === user.empNo),
       };
     });
   const news = (store.axNewWorks ?? []).map((w: any) => {
@@ -98,6 +106,7 @@ async function galleryRows() {
       likeCount: likeCounts.get(w.id) ?? 0,
       mine: w.user_id === user.empNo,
       isAxNew: true,
+      service: serviceOf(store, w.id, w.user_id === user.empNo),
     };
   });
   return [...contest, ...news];
@@ -182,6 +191,7 @@ export const getSubmission = createServerFn({ method: "GET" })
         likeCount: store.likes.filter((l) => l.submission_id === data.id).length,
         // 본인은 수정 · 삭제, AX 담당자는 삭제(중복 등록 정리 등)를 할 수 있다
         mine,
+        service: serviceOf(store, w.id, mine),
         canDelete: mine || (await isAxAdmin(roster, user.empNo)),
         // 수정 화면에서 고칠 수 있는 것은 등록할 때 올린 첨부뿐 (신청 때 올린 결과물은 제외)
         editFiles: (w.files ?? []).map((f: any) => ({ path: f.path, name: f.name })),
@@ -224,6 +234,7 @@ export const getSubmission = createServerFn({ method: "GET" })
       comments,
       likeCount,
       mine: s.user_id === user.empNo,
+      service: serviceOf(store, s.id, s.user_id === user.empNo),
       canEvaluate,
     };
   });

@@ -12,6 +12,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
 import { formatDate } from "@/lib/utils";
 import { SubmissionActions } from "@/components/SubmissionActions";
+import { ServiceUrlEditor } from "@/components/ServiceUrlEditor";
 import { isJudgingOpen, JUDGING_PERIOD_LABEL, computeFinalScore } from "@/lib/judging";
 
 export const Route = createFileRoute("/work/$id")({
@@ -138,6 +139,12 @@ function WorkPage() {
             {formatDate(s.created_at)}
           </div>
         </div>
+
+        {(data as any).service && (
+          <div className="border-b border-border px-8 py-4">
+            <ServiceUrlEditor workId={id} service={(data as any).service} />
+          </div>
+        )}
 
         <div className="aspect-video w-full overflow-hidden bg-muted">
           {s.thumbnailSignedUrl && (

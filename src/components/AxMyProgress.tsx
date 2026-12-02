@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useState } from "react";
+import { ServiceUrlEditor } from "@/components/ServiceUrlEditor";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -136,6 +137,13 @@ export function AxMyProgress({ works, me }: { works: any[]; me: Me }) {
               <p className="mt-1.5 whitespace-pre-wrap break-keep text-[13.5px] leading-relaxed text-slate-700">
                 {r.plan.text}
               </p>
+            </div>
+          )}
+
+          {/* SaaS 인증을 받았으면 접속 주소를 본인이 직접 고칠 수 있다 */}
+          {r?.saas?.number && r.status !== "rejected" && (
+            <div className="mt-4">
+              <ServiceUrlEditor workId={w.id} service={{ saasNumber: r.saas.number, url: r.serviceUrl ?? "", canEdit: true }} />
             </div>
           )}
 
