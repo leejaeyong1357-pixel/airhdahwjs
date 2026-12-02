@@ -9,7 +9,8 @@ import { ContestGuideModal } from "@/components/ContestGuideModal";
 import { AxIntroPopup } from "@/components/AxIntroPopup";
 import { SubmissionCard } from "@/components/SubmissionCard";
 import { AxLabOverview } from "@/components/AxLabOverview";
-import { AxShareHero } from "@/components/AxShare";
+import { AxShareGuide } from "@/components/AxShare";
+import { AxShareHero } from "@/components/AxShareHero";
 import { AxTrackGallery } from "@/components/AxTrackGallery";
 import { listGalleryWorks } from "@/lib/submissions.functions";
 import { ExternalLink, Heart } from "lucide-react";
@@ -88,6 +89,9 @@ function Home() {
 
       {/* 공유회 제출작 (경진대회 104개 작품 위) */}
       <AxTrackGallery />
+
+      {/* 공유회 평가 절차 · 기준 · 포상 */}
+      <div className="mx-auto mt-10 max-w-[1180px]"><AxShareGuide /></div>
 
       {/* GALLERY */}
       <section id="gallery" className="mx-auto mt-12 max-w-[1180px] scroll-mt-24 border-t border-[#e6eaf1] pb-10 pt-10">

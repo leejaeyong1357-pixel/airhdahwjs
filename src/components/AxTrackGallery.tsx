@@ -83,7 +83,8 @@ export function AxTrackGallery() {
         </div>
         <div className="text-right">
           <div className="text-[12px] font-bold text-slate-400">현재 접수</div>
-          <div className="flex items-baseline justify-end gap-1">
+          <div className="flex items-center justify-end gap-3">
+            <span className="h-[2px] w-14 rounded-full bg-blue-600" />
             <span className="text-[34px] font-black leading-none tabular-nums text-slate-900">{counts.total}</span>
             <span className="text-sm font-bold text-slate-400">건</span>
           </div>
