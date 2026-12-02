@@ -70,6 +70,21 @@ export type Store = {
     id: string; category: string; title: string; description: string; language: string; code: string;
     updatedAt?: string; updatedByName?: string;
   }[];
+  /**
+   * 2026 AX 혁신사례 공유회 — Track 제출. 한 사람이 한 건(AX Track 또는 Idea Track 중 하나)만 낸다.
+   * 파일 경로는 /media/ax-track/...
+   */
+  axTrackEntries?: {
+    id: string; user_id: string; track: "ax" | "idea";
+    title: string; features: string; description: string; techStack: string; expectedImpact: string;
+    /** 시연 주소 (선택) */
+    demoUrl?: string;
+    thumbnail?: string;
+    files?: { name: string; path: string }[];
+    createdAt: string; updatedAt?: string;
+  }[];
+  /** 공유회 접수 상태 — auto(마감일 기준) · open(계속 받기) · closed(마감) */
+  axTrackSettings?: { mode: "auto" | "open" | "closed"; by?: string; at?: string };
   /** AX LAB — 취소되어 반납된 SaaS 번호. 같은 번호를 다시 발급하지 않기 위해 남겨 둔다. */
   axRetiredSaas?: {
     number: string; category: string; year: string; seq: number;

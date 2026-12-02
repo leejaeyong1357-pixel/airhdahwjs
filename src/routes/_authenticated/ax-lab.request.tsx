@@ -10,13 +10,29 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { AxSecurityGuideDialog } from "@/components/AxSecurityGuideDialog";
 import { AX_AFTER_SUBMIT_STEPS, AX_STAGES, AX_STAGE_LIST, SECURITY_PASS_SCORE } from "@/lib/ax-stages";
 import { uploadFile } from "@/lib/upload";
+import { ComingSoon } from "@/components/AxShare";
+import { AX_SHARE } from "@/lib/ax-track";
 import { toast } from "sonner";
 import {
   FileText, Sparkles, PlusCircle, ArrowRight, ArrowLeft, CheckCircle2, Paperclip,
   AlertTriangle, ExternalLink, Check, ShieldCheck,
 } from "lucide-react";
 
-export const Route = createFileRoute("/_authenticated/ax-lab/request")({ component: AxRequestWizard });
+export const Route = createFileRoute("/_authenticated/ax-lab/request")({ component: AxRequestPaused });
+
+/** 공유회 기간에는 고도화 신청을 쉰다 — 화면을 흐리게 덮고 "2027년 1월 오픈 예정"으로 안내한다 */
+function AxRequestPaused() {
+  return (
+    <ComingSoon
+      title="고도화 신청"
+      when={AX_SHARE.advancementOpenLabel}
+      note="공유회 기간에는 고도화 신청 · 보안 심사 · SaaS 등록을 잠시 쉬어갑니다. 지금은 Track만 제출하면 됩니다."
+      clip={760}
+    >
+      <AxRequestWizard />
+    </ComingSoon>
+  );
+}
 
 const STAGE_LABEL: Record<number, { label: string; tone: string }> = Object.fromEntries(
   AX_STAGE_LIST.map((st) => [st, { label: AX_STAGES[st].label, tone: AX_STAGES[st].soft }]),

@@ -9,6 +9,8 @@ import { ContestGuideModal } from "@/components/ContestGuideModal";
 import { AxIntroPopup } from "@/components/AxIntroPopup";
 import { SubmissionCard } from "@/components/SubmissionCard";
 import { AxLabOverview } from "@/components/AxLabOverview";
+import { AxShareHero } from "@/components/AxShare";
+import { AxTrackGallery } from "@/components/AxTrackGallery";
 import { listGalleryWorks } from "@/lib/submissions.functions";
 import { ExternalLink, Heart } from "lucide-react";
 import { SiteImage } from "@/components/SiteImage";
@@ -81,14 +83,19 @@ function Home() {
       <ContestGuideModal />
       <AxIntroPopup />
 
-      <AxLabOverview />
+      {/* 2026 AX 혁신사례 공유회 — 들어오자마자 Track 신청 */}
+      <AxShareHero />
+
+      {/* 공유회 제출작 (경진대회 104개 작품 위) */}
+      <AxTrackGallery />
 
       {/* GALLERY */}
-      <section id="gallery" className="mx-auto max-w-[1180px] scroll-mt-24 pb-10 pt-12">
+      <section id="gallery" className="mx-auto mt-12 max-w-[1180px] scroll-mt-24 border-t border-[#e6eaf1] pb-10 pt-10">
         <div className="flex items-end justify-between">
           <div>
             <h2 className="text-2xl md:text-3xl font-black tracking-tight">
               모두의 <span className="text-primary">AI 작품</span>
+              <span className="ml-2 align-middle text-[13px] font-bold text-slate-400">제1회 경진대회 · AX 신규</span>
             </h2>
             <p className="mt-2 text-sm text-muted-foreground">
               작품을 클릭해 세부 정보를 확인하고 좋아요를 남겨주세요.
@@ -139,6 +146,11 @@ function Home() {
           </div>
         )}
       </section>
+
+      {/* 고도화 — 2027년 1월 오픈 예정 (흐리게) */}
+      <div className="pb-10 pt-2">
+        <AxLabOverview />
+      </div>
 
       {/* AI NEWS */}
       <section id="news" className="mx-auto max-w-[1180px] scroll-mt-24 pb-10 pt-4">

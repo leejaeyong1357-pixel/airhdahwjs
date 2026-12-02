@@ -10,15 +10,25 @@ import {
 } from "@/components/ui/dropdown-menu";
 import {
   LayoutDashboard, Lightbulb, Send, ClipboardList, Package, BarChart3,
-  Bell, ChevronDown, LogOut, User as UserIcon, Shield, Upload, Gavel, FlaskConical, Code2,
+  Bell, ChevronDown, LogOut, User as UserIcon, Shield, Upload, Gavel, FlaskConical, Code2, Trophy, Images, ClipboardCheck,
 } from "lucide-react";
+import { daysToDeadline } from "@/lib/ax-track";
 
-type NavItem = { label: string; icon: any; to?: string; href?: string; adminOnly?: boolean };
+type NavItem = { label: string; icon: any; to?: string; href?: string; adminOnly?: boolean; badge?: string; hot?: boolean; muted?: boolean };
+
+// 마감 전에는 남은 날을, 지나면 아무것도 붙이지 않는다
+const dday = daysToDeadline();
+const TRACK_BADGE = dday > 0 ? `D-${dday}` : dday === 0 ? "오늘 마감" : undefined;
 
 const NAV: NavItem[] = [
   { label: "대시보드", icon: LayoutDashboard, to: "/" },
+  // 2026 AX 혁신사례 공유회
+  { label: "Track 제출", icon: Trophy, to: "/ax-lab/track", badge: TRACK_BADGE, hot: true },
+  { label: "공유회 제출작", icon: Images, href: "/#track-gallery" },
+  { label: "공유회 접수 현황", icon: ClipboardCheck, to: "/ax-lab/track-status", adminOnly: true },
   { label: "경진대회 작품", icon: Lightbulb, href: "/#gallery" },
-  { label: "고도화 신청", icon: Send, to: "/ax-lab/request" },
+  // 고도화는 2027년 1월에 다시 연다
+  { label: "고도화 신청", icon: Send, to: "/ax-lab/request", badge: "27.01 오픈", muted: true },
   { label: "AX Hub 관리", icon: ClipboardList, to: "/ax-lab/manage", adminOnly: true },
   { label: "SaaS 승인·등록", icon: Package, to: "/ax-lab/manage", adminOnly: true },
   { label: "우수 사례", icon: BarChart3, href: "/#gallery" },
@@ -29,6 +39,8 @@ const CRUMB: Record<string, string> = {
   "/": "대시보드",
   "/ax-lab": "고도화 현황",
   "/ax-lab/request": "고도화 신청",
+  "/ax-lab/track": "Track 제출",
+  "/ax-lab/track-status": "공유회 접수 현황",
   "/ax-lab/manage": "AX Hub 관리",
   "/ax-lab/code": "표준소스코드",
 };
@@ -60,18 +72,27 @@ export function AxShell({ children }: { children: React.ReactNode }) {
 
         <nav className="flex-1 space-y-1 px-3">
           {items.map((n) => {
-            const active = n.to ? (n.to === "/" ? path === "/" : path.startsWith(n.to)) : false;
+            // "/ax-lab/track" 이 "/ax-lab/track-status" 까지 켜지지 않게 칸 단위로 견준다
+            const active = n.to ? path === n.to || (n.to !== "/" && path.startsWith(n.to + "/")) : false;
             const cls = `flex items-center gap-3 rounded-xl px-3 py-2.5 text-[14.5px] transition ${
-              active ? "bg-[#eef4ff] font-bold text-blue-600" : "font-medium text-slate-500 hover:bg-slate-50 hover:text-slate-800"
+              active ? "bg-[#eef4ff] font-bold text-blue-600"
+                : n.hot ? "font-bold text-[#12315c] hover:bg-[#eef4ff]"
+                : n.muted ? "font-medium text-slate-400 hover:bg-slate-50 hover:text-slate-600"
+                : "font-medium text-slate-500 hover:bg-slate-50 hover:text-slate-800"
             }`;
+            const inner = (
+              <>
+                <n.icon className={`h-[18px] w-[18px] shrink-0 ${n.hot && !active ? "text-blue-600" : ""}`} />
+                <span className="min-w-0 flex-1 truncate">{n.label}</span>
+                {n.badge && (
+                  <span className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10.5px] font-black tabular-nums ${n.hot ? "bg-amber-400 text-[#3b2a00]" : "bg-slate-100 text-slate-400"}`}>{n.badge}</span>
+                )}
+              </>
+            );
             return n.to ? (
-              <Link key={n.label} to={n.to} className={cls}>
-                <n.icon className="h-[18px] w-[18px]" /> {n.label}
-              </Link>
+              <Link key={n.label} to={n.to} className={cls}>{inner}</Link>
             ) : (
-              <a key={n.label} href={n.href} className={cls}>
-                <n.icon className="h-[18px] w-[18px]" /> {n.label}
-              </a>
+              <a key={n.label} href={n.href} className={cls}>{inner}</a>
             );
           })}
         </nav>
@@ -115,6 +136,14 @@ export function AxShell({ children }: { children: React.ReactNode }) {
                     </DropdownMenuItem>
                     <DropdownMenuSeparator />
                   </>
+                )}
+                <DropdownMenuItem onClick={() => navigate({ to: "/ax-lab/track" })} className="font-bold text-[#12315c]">
+                  <Trophy className="mr-2 h-4 w-4" /> Track 제출
+                </DropdownMenuItem>
+                {canManage && (
+                  <DropdownMenuItem onClick={() => navigate({ to: "/ax-lab/track-status" })}>
+                    <ClipboardCheck className="mr-2 h-4 w-4" /> 공유회 접수 현황
+                  </DropdownMenuItem>
                 )}
                 <DropdownMenuItem onClick={() => navigate({ to: "/my-page" })}>
                   <UserIcon className="mr-2 h-4 w-4" /> 마이페이지
